@@ -9,7 +9,6 @@ from typing import Dict, Any, List, Optional
 class DataProcessor:
     def __init__(self, gap_threshold_months: int = 6):
         self.gap_threshold_months = gap_threshold_months
-        self.education_keywords = ['intern', 'student', 'teaching assistant', 'research assistant']
     
     def process_cv_data(self, raw_data: Dict[str, Any], file_name: str) -> Optional[Dict[str, Any]]:
         """Main processing pipeline"""
@@ -119,34 +118,39 @@ class DataProcessor:
             return None
 
     def _calculate_years_of_experience(self, work_experience):
-        """Calculate years of professional experience using timeline analysis"""
+        """Calculate years of experience by summing all work periods"""
         if not work_experience:
             return 0
 
-        # Create timeline
-        timeline = self._create_professional_timeline(work_experience)
+        # Create timeline of all work experiences
+        timeline = self._create_timeline(work_experience)
         
         if not timeline:
             return 0
 
-        # Get only professional periods
-        professional_periods = [p for p in timeline if p['is_professional']]
+        # Calculate months for each separate experience and sum them up
+        total_months = 0
+        experience_periods = set()  # Use set to store unique periods
+        
+        for period in timeline:
+            start_date = period['start']
+            end_date = period['end']
+            
+            # Calculate months for this specific experience
+            months = (end_date.year - start_date.year) * 12 + (end_date.month - start_date.month)
+            
+            # Add to set to ensure uniqueness (in case of duplicate entries)
+            period_key = (start_date, end_date, period['job_title'], period['company'])
+            if period_key not in experience_periods:
+                experience_periods.add(period_key)
+                total_months += months
 
-        if not professional_periods:
-            return 0
-
-        # Find the earliest start date among all professional roles
-        earliest_start = min(p['start'] for p in professional_periods)
-        current_date = datetime.now()
-
-        # Calculate experience from earliest start to PRESENT
-        total_months = (current_date.year - earliest_start.year) * 12 + (current_date.month - earliest_start.month)
-        years_experience = round(total_months / 12)
-
+        # Convert months to years
+        years_experience = round(total_months / 12, 1)
         return max(years_experience, 0)
 
-    def _create_professional_timeline(self, work_experience):
-        """Create a timeline of all professional positions"""
+    def _create_timeline(self, work_experience):
+        """Create a timeline of all work experiences (no filtering)"""
         timeline_periods = []
 
         for job in work_experience:
@@ -159,24 +163,19 @@ class DataProcessor:
             if not start_date or not end_date:
                 continue
 
-            # Determine if this is a professional role vs education/intern
-            job_title = job.get('job_title', '').lower()
-            company = job.get('company', '').lower()
-
-            is_professional = True
-
-            if any(keyword in job_title or keyword in company for keyword in self.education_keywords):
-                if 'teacher' in job_title or 'instructor' in job_title:
-                    is_professional = True
-                elif 'intern' in job_title or 'student' in job_title:
-                    is_professional = False
+            # Check if current job is ongoing
+            is_ongoing = job.get('end_date', '').lower() in ['present', 'current', 'ongoing']
+            
+            # If ongoing, use current date; otherwise use the actual end date
+            if is_ongoing:
+                end_date = datetime.now()
 
             timeline_periods.append({
                 'start': start_date,
                 'end': end_date,
                 'job_title': job.get('job_title', ''),
                 'company': job.get('company', ''),
-                'is_professional': is_professional
+                'is_ongoing': is_ongoing
             })
 
         # Sort by start date
